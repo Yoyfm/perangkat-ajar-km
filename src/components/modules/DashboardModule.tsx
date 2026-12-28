@@ -59,6 +59,7 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
   const [testingApi, setTestingApi] = useState(false);
   const [loadingModels, setLoadingModels] = useState(false);
   const [fetchedGeminiModels, setFetchedGeminiModels] = useState<string[]>([]);
+  const [fetchedOpenAiModels, setFetchedOpenAiModels] = useState<string[]>([]);
   const [showNewForm, setShowNewForm] = useState(false);
   const [newProj, setNewProj] = useState({
     name: '',
@@ -91,8 +92,13 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
       if (!models.length) {
         notify('info', 'Tidak ada model yang ditemukan untuk API key ini.');
       } else if (profile.aiProvider === 'openai') {
-        onUpdateProfile({ customApiModel: models[0] });
-        notify('success', `Ditemukan ${models.length} model aktif!`);
+        setFetchedOpenAiModels(models);
+        const preferred =
+          models.find((m) => m === 'deepseek-v4.1-flash-hemat') ||
+          models.find((m) => m.includes('hemat')) ||
+          models[0];
+        onUpdateProfile({ customApiModel: preferred });
+        notify('success', `Berhasil memuat ${models.length} model aktif! Otomatis pilih: ${preferred}`);
       } else {
         setFetchedGeminiModels(models);
         const preferred =
@@ -597,17 +603,31 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">Model (Aktif di nbytes.id)</label>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block text-xs font-semibold text-slate-600">Model (Aktif di nbytes.id)</label>
+                      <button
+                        type="button"
+                        disabled={loadingModels}
+                        onClick={handleFetchModels}
+                        className="text-[11px] font-semibold text-cyan-300 hover:underline disabled:opacity-50"
+                      >
+                        {loadingModels ? 'Memuat...' : 'Muat model dari API Key'}
+                      </button>
+                    </div>
                     <select
                       value={
-                        [
-                          'deepseek-v4.1-flash-hemat',
-                          'deepseek-v4.1-flash-1214-hemat',
-                          'deepseek-v4.1-flash-fast-hemat',
-                          'deepseek-v4-flash-hemat',
-                          'glm-5.3-hemat',
-                          'minimax-m3.1-flash-hemat',
-                        ].includes(profile.customApiModel || '')
+                        (fetchedOpenAiModels.length > 0
+                          ? fetchedOpenAiModels
+                          : [
+                              'deepseek-v4.1-flash-hemat',
+                              'deepseek-v4.1-flash-1214-hemat',
+                              'deepseek-v4.1-flash-fast-hemat',
+                              'deepseek-v4-flash-hemat',
+                              'glm-5.3-hemat',
+                              'glm-5.2-hemat',
+                              'minimax-m3.1-flash-hemat',
+                            ]
+                        ).includes(profile.customApiModel || '')
                           ? profile.customApiModel
                           : '__custom__'
                       }
@@ -618,12 +638,23 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                       }}
                       className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white mb-2"
                     >
-                      <option value="deepseek-v4.1-flash-hemat">deepseek-v4.1-flash-hemat (Disarankan)</option>
-                      <option value="deepseek-v4.1-flash-1214-hemat">deepseek-v4.1-flash-1214-hemat</option>
-                      <option value="deepseek-v4.1-flash-fast-hemat">deepseek-v4.1-flash-fast-hemat (Cepat)</option>
-                      <option value="deepseek-v4-flash-hemat">deepseek-v4-flash-hemat</option>
-                      <option value="glm-5.3-hemat">glm-5.3-hemat</option>
-                      <option value="minimax-m3.1-flash-hemat">minimax-m3.1-flash-hemat</option>
+                      {fetchedOpenAiModels.length > 0 ? (
+                        fetchedOpenAiModels.map((m) => (
+                          <option key={m} value={m}>
+                            {m}
+                          </option>
+                        ))
+                      ) : (
+                        <>
+                          <option value="deepseek-v4.1-flash-hemat">deepseek-v4.1-flash-hemat (Disarankan)</option>
+                          <option value="deepseek-v4.1-flash-1214-hemat">deepseek-v4.1-flash-1214-hemat</option>
+                          <option value="deepseek-v4.1-flash-fast-hemat">deepseek-v4.1-flash-fast-hemat (Cepat)</option>
+                          <option value="deepseek-v4-flash-hemat">deepseek-v4-flash-hemat</option>
+                          <option value="glm-5.3-hemat">glm-5.3-hemat</option>
+                          <option value="glm-5.2-hemat">glm-5.2-hemat</option>
+                          <option value="minimax-m3.1-flash-hemat">minimax-m3.1-flash-hemat</option>
+                        </>
+                      )}
                       <option value="__custom__">Input model manual...</option>
                     </select>
                     <input
