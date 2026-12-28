@@ -50,7 +50,7 @@ function safeJsonParse<T>(rawText: string): T {
 async function callOpenAICompatible(profile: GlobalProfile, prompt: string, expectJson = true): Promise<string> {
   const apiKey = (profile.customApiKey || '').trim();
   const baseUrl = (profile.customApiBaseUrl || 'https://nbytes.id/v1').trim().replace(/\/+$/, '');
-  const model = (profile.customApiModel || 'deepseek-v4.1-flash-1017-hemat').trim();
+  const model = (profile.customApiModel || 'deepseek-v4.1-flash-hemat').trim();
 
   if (!apiKey) {
     throw new Error('API Key Custom / nbytes.id belum diisi. Silakan masukkan API Key di menu Dashboard & Pengaturan.');
@@ -175,7 +175,7 @@ async function callGemini(profile: GlobalProfile, prompt: string, expectJson = t
 
 export async function testGeminiConnection(profile: GlobalProfile): Promise<string> {
   const isCustom = profile.aiProvider === 'openai';
-  const model = isCustom ? (profile.customApiModel || 'deepseek-v4.1-flash-1017-hemat').trim() : getActiveModel(profile);
+  const model = isCustom ? (profile.customApiModel || 'deepseek-v4.1-flash-hemat').trim() : getActiveModel(profile);
   const text = await callGemini(profile, 'Balas hanya dengan JSON: {"status":"ok","pesan":"Koneksi berhasil"}', true);
   const parsed = safeJsonParse<{ status?: string; pesan?: string }>(text);
   const providerLabel = isCustom ? 'OpenAI-Compatible' : 'Gemini';

@@ -22,7 +22,7 @@ export function createEmptyProfile(): GlobalProfile {
     customGeminiModel: '',
     customApiBaseUrl: 'https://nbytes.id/v1',
     customApiKey: '',
-    customApiModel: 'deepseek-v4.1-flash-1017-hemat',
+    customApiModel: 'deepseek-v4.1-flash-hemat',
   };
 }
 
@@ -64,9 +64,13 @@ export function loadState(): AppState {
     if (!raw) return createInitialState();
     const parsed = JSON.parse(raw) as Partial<AppState>;
     if (!parsed || typeof parsed !== 'object') return createInitialState();
+    const mergedProfile = { ...createEmptyProfile(), ...(parsed.globalProfile || {}) };
+    if (mergedProfile.customApiModel === 'deepseek-v4.1-flash-1017-hemat') {
+      mergedProfile.customApiModel = 'deepseek-v4.1-flash-hemat';
+    }
     return {
       version: parsed.version || 1,
-      globalProfile: { ...createEmptyProfile(), ...(parsed.globalProfile || {}) },
+      globalProfile: mergedProfile,
       projects: Array.isArray(parsed.projects) ? parsed.projects : [],
       activeProjectId: parsed.activeProjectId ?? (parsed.projects?.[0]?.id || null),
     };

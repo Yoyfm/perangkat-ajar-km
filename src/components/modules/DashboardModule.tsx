@@ -541,12 +541,40 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">Model</label>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">Model (Aktif di nbytes.id)</label>
+                    <select
+                      value={
+                        [
+                          'deepseek-v4.1-flash-hemat',
+                          'deepseek-v4.1-flash-1214-hemat',
+                          'deepseek-v4.1-flash-fast-hemat',
+                          'deepseek-v4-flash-hemat',
+                          'glm-5.3-hemat',
+                          'minimax-m3.1-flash-hemat',
+                        ].includes(profile.customApiModel || '')
+                          ? profile.customApiModel
+                          : '__custom__'
+                      }
+                      onChange={(e) => {
+                        if (e.target.value !== '__custom__') {
+                          onUpdateProfile({ customApiModel: e.target.value });
+                        }
+                      }}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white mb-2"
+                    >
+                      <option value="deepseek-v4.1-flash-hemat">deepseek-v4.1-flash-hemat (Disarankan)</option>
+                      <option value="deepseek-v4.1-flash-1214-hemat">deepseek-v4.1-flash-1214-hemat</option>
+                      <option value="deepseek-v4.1-flash-fast-hemat">deepseek-v4.1-flash-fast-hemat (Cepat)</option>
+                      <option value="deepseek-v4-flash-hemat">deepseek-v4-flash-hemat</option>
+                      <option value="glm-5.3-hemat">glm-5.3-hemat</option>
+                      <option value="minimax-m3.1-flash-hemat">minimax-m3.1-flash-hemat</option>
+                      <option value="__custom__">Input model manual...</option>
+                    </select>
                     <input
                       type="text"
-                      value={profile.customApiModel ?? 'deepseek-v4.1-flash-1017-hemat'}
+                      value={profile.customApiModel ?? 'deepseek-v4.1-flash-hemat'}
                       onChange={(e) => onUpdateProfile({ customApiModel: e.target.value })}
-                      placeholder="deepseek-v4.1-flash-1017-hemat"
+                      placeholder="deepseek-v4.1-flash-hemat"
                       className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
                     />
                   </div>

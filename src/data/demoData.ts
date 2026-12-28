@@ -325,7 +325,7 @@ export function buildDemoState(existing?: AppState): AppState {
     customGeminiModel: '',
     customApiBaseUrl: 'https://nbytes.id/v1',
     customApiKey: '',
-    customApiModel: 'deepseek-v4.1-flash-1017-hemat',
+    customApiModel: 'deepseek-v4.1-flash-hemat',
   };
 
   const keepOtherProjects = (existing?.projects || []).filter((p) => p.id !== demoProject.id);
