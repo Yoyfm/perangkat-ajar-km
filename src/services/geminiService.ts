@@ -1,0 +1,479 @@
+import {
+  Assessment,
+  CPItem,
+  GlobalProfile,
+  KKTP,
+  KKTPModel,
+  ModulAjar,
+  Project,
+  TPItem,
+} from '../types/app';
+import { createDefaultKKTP } from '../data/constants';
+import { uid } from '../utils/storage';
+
+function getActiveModel(profile: GlobalProfile): string {
+  if (profile.geminiModel === 'custom') {
+    const m = profile.customGeminiModel.trim();
+    return m || 'gemini-2.5-flash';
+  }
+  return profile.geminiModel || 'gemini-2.5-flash';
+}
+
+function stripCodeFences(raw: string): string {
+  let cleaned = raw.trim();
+  if (cleaned.startsWith('```')) {
+    cleaned = cleaned.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+  }
+  return cleaned.trim();
+}
+
+function safeJsonParse<T>(rawText: string): T {
+  const cleaned = stripCodeFences(rawText);
+  try {
+    return JSON.parse(cleaned) as T;
+  } catch {
+    // Attempt extracting the outermost JSON object or array
+    const firstBrace = cleaned.indexOf('{');
+    const lastBrace = cleaned.lastIndexOf('}');
+    if (firstBrace !== -1 && lastBrace > firstBrace) {
+      return JSON.parse(cleaned.slice(firstBrace, lastBrace + 1)) as T;
+    }
+    const firstBracket = cleaned.indexOf('[');
+    const lastBracket = cleaned.lastIndexOf(']');
+    if (firstBracket !== -1 && lastBracket > firstBracket) {
+      return JSON.parse(cleaned.slice(firstBracket, lastBracket + 1)) as T;
+    }
+    throw new Error('Output AI tidak berformat JSON yang valid. Silakan coba lagi.');
+  }
+}
+
+async function callGemini(profile: GlobalProfile, prompt: string, expectJson = true): Promise<string> {
+  const apiKey = profile.geminiApiKey.trim();
+  if (!apiKey) {
+    throw new Error('Gemini API Key belum diisi. Silakan masukkan API Key di menu Dashboard & Pengaturan.');
+  }
+
+  const model = getActiveModel(profile);
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+  const body: Record<string, unknown> = {
+    contents: [{ role: 'user', parts: [{ text: prompt }] }],
+    generationConfig: {
+      temperature: 0.4,
+      ...(expectJson ? { responseMimeType: 'application/json' } : {}),
+    },
+  };
+
+  let res: Response;
+  try {
+    res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new Error('Gagal terhubung ke server Gemini API. Periksa koneksi internet Anda.');
+  }
+
+  if (!res.ok) {
+    let errDetail = '';
+    try {
+      const errData = await res.json();
+      errDetail = errData?.error?.message || '';
+    } catch {
+      errDetail = '';
+    }
+    if (res.status === 400 || res.status === 403) {
+      throw new Error(`API Key tidak valid atau tidak memiliki izin (${res.status}). ${errDetail}`.trim());
+    }
+    if (res.status === 404) {
+      throw new Error(`Model "${model}" tidak ditemukan (404). Coba pilih model lain di Pengaturan.`);
+    }
+    if (res.status === 429) {
+      throw new Error('Kuota Gemini API sedang penuh / rate limit tercapai (429). Tunggu sebentar lalu coba lagi.');
+    }
+    throw new Error(`Gemini API mengembalikan error (${res.status}). ${errDetail}`.trim());
+  }
+
+  const data = await res.json();
+  const text: string | undefined = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+  if (!text) {
+    throw new Error('Gemini API tidak mengembalikan konten teks.');
+  }
+  return text;
+}
+
+export async function testGeminiConnection(profile: GlobalProfile): Promise<string> {
+  const model = getActiveModel(profile);
+  const text = await callGemini(profile, 'Balas hanya dengan JSON: {"status":"ok","pesan":"Koneksi berhasil"}', true);
+  const parsed = safeJsonParse<{ status?: string; pesan?: string }>(text);
+  return `${parsed.pesan || 'Koneksi berhasil'} (Model: ${model})`;
+}
+
+export async function generateAtpFromCp(
+  profile: GlobalProfile,
+  project: Project,
+  cps: CPItem[],
+  targetSem1JP: number,
+  targetSem2JP: number
+): Promise<TPItem[]> {
+  if (!cps.length) {
+    throw new Error('Tambahkan minimal 1 Elemen CP resmi terlebih dahulu.');
+  }
+
+  const cpBlock = cps
+    .map((c, idx) => `CP ${idx + 1} | id: "${c.id}" | Elemen: "${c.elemen}"\nTeks CP: ${c.teksCP}`)
+    .join('\n\n');
+
+  const prompt = `Anda adalah pakar Kurikulum Merdeka Indonesia.
+Tugas Anda: pecah HANYA dari teks CP resmi berikut (JANGAN mengarang CP baru!) menjadi daftar Alur Tujuan Pembelajaran (ATP) lengkap dengan KKTP untuk:
+- Mata Pelajaran: ${project.mapel}
+- Kelas: ${project.kelas} (Fase ${project.fase})
+- JP per Minggu: ${project.jpPerMinggu}
+- Target Total JP Semester 1: sekitar ${targetSem1JP} JP
+- Target Total JP Semester 2: sekitar ${targetSem2JP} JP
+
+DAFTAR CP RESMI (GROUNDING WAJIB):
+${cpBlock}
+
+Keluarkan output HANYA berupa JSON murni dengan skema:
+{
+  "atp": [
+    {
+      "kode": "TP ${project.kelas}.1",
+      "cpId": "<salin persis id CP asal dari daftar di atas>",
+      "tujuan": "Tujuan pembelajaran terukur dengan KKO...",
+      "materiPokok": "Judul materi pokok ringkas",
+      "dimensiP3": ["Bernalar Kritis", "Mandiri"],
+      "jp": 16,
+      "semester": 1,
+      "kktpDeskripsi": ["Kriteria 1", "Kriteria 2"],
+      "kktpRubrikAspek": "Aspek utama yang dinilai",
+      "kktpRubrikPerluBimbingan": "...",
+      "kktpRubrikCukup": "...",
+      "kktpRubrikBaik": "...",
+      "kktpRubrikSangatBaik": "..."
+    }
+  ]
+}
+Buat 6 hingga 8 TP yang terdistribusi merata antara semester 1 dan 2.`;
+
+  const raw = await callGemini(profile, prompt, true);
+  const parsed = safeJsonParse<{
+    atp: Array<{
+      kode?: string;
+      cpId?: string;
+      tujuan?: string;
+      materiPokok?: string;
+      dimensiP3?: string[];
+      jp?: number;
+      semester?: number;
+      kktpDeskripsi?: string[];
+      kktpRubrikAspek?: string;
+      kktpRubrikPerluBimbingan?: string;
+      kktpRubrikCukup?: string;
+      kktpRubrikBaik?: string;
+      kktpRubrikSangatBaik?: string;
+    }>;
+  }>(raw);
+
+  if (!Array.isArray(parsed.atp) || !parsed.atp.length) {
+    throw new Error('AI tidak menghasilkan daftar ATP. Silakan coba lagi.');
+  }
+
+  return parsed.atp.map((item, idx) => {
+    const validCp = cps.find((c) => c.id === item.cpId) || cps[0];
+    const baseKktp = createDefaultKKTP();
+    const kktp: KKTP = {
+      model: 'interval',
+      deskripsi: Array.isArray(item.kktpDeskripsi) && item.kktpDeskripsi.length
+        ? item.kktpDeskripsi.map((k) => ({ id: uid('dk'), kriteria: String(k), memadai: true }))
+        : baseKktp.deskripsi,
+      rubrik: [
+        {
+          id: uid('rb'),
+          aspek: item.kktpRubrikAspek || 'Pemahaman & Penerapan Konsep',
+          perluBimbingan: item.kktpRubrikPerluBimbingan || baseKktp.rubrik[0].perluBimbingan,
+          cukup: item.kktpRubrikCukup || baseKktp.rubrik[0].cukup,
+          baik: item.kktpRubrikBaik || baseKktp.rubrik[0].baik,
+          sangatBaik: item.kktpRubrikSangatBaik || baseKktp.rubrik[0].sangatBaik,
+        },
+      ],
+      interval: baseKktp.interval,
+    };
+
+    return {
+      id: uid('tp'),
+      kode: item.kode || `TP ${project.kelas}.${idx + 1}`,
+      cpId: validCp.id,
+      tujuan: item.tujuan || 'Tujuan Pembelajaran',
+      materiPokok: item.materiPokok || 'Materi Pokok',
+      dimensiP3: Array.isArray(item.dimensiP3) && item.dimensiP3.length ? item.dimensiP3 : ['Bernalar Kritis'],
+      jp: Math.max(2, Number(item.jp) || project.jpPerMinggu * 2),
+      semester: item.semester === 2 ? 2 : 1,
+      kktp,
+    };
+  });
+}
+
+export async function generateKktpWithAi(
+  profile: GlobalProfile,
+  project: Project,
+  tp: TPItem,
+  model: KKTPModel
+): Promise<KKTP> {
+  const prompt = `Anda adalah pakar asesmen Kurikulum Merdeka Indonesia.
+Buatkan KKTP (Kriteria Ketercapaian Tujuan Pembelajaran) lengkap untuk:
+- Mapel: ${project.mapel} Kelas ${project.kelas} (Fase ${project.fase})
+- Kode TP: ${tp.kode}
+- Tujuan Pembelajaran: ${tp.tujuan}
+- Materi Pokok: ${tp.materiPokok}
+
+Keluarkan output HANYA JSON murni:
+{
+  "deskripsi": ["Kriteria 1 yang teramati", "Kriteria 2", "Kriteria 3"],
+  "rubrik": [
+    {
+      "aspek": "Aspek Penilaian 1",
+      "perluBimbingan": "Deskripsi level 1",
+      "cukup": "Deskripsi level 2",
+      "baik": "Deskripsi level 3",
+      "sangatBaik": "Deskripsi level 4"
+    },
+    {
+      "aspek": "Aspek Penilaian 2",
+      "perluBimbingan": "Deskripsi level 1",
+      "cukup": "Deskripsi level 2",
+      "baik": "Deskripsi level 3",
+      "sangatBaik": "Deskripsi level 4"
+    }
+  ],
+  "interval": [
+    {"rentang": "0–40%", "min": 0, "max": 40, "label": "Perlu Bimbingan", "tindakLanjut": "..."},
+    {"rentang": "41–65%", "min": 41, "max": 65, "label": "Cukup", "tindakLanjut": "..."},
+    {"rentang": "66–85%", "min": 66, "max": 85, "label": "Baik", "tindakLanjut": "..."},
+    {"rentang": "86–100%", "min": 86, "max": 100, "label": "Sangat Baik", "tindakLanjut": "..."}
+  ]
+}`;
+
+  const raw = await callGemini(profile, prompt, true);
+  const parsed = safeJsonParse<{
+    deskripsi?: string[];
+    rubrik?: Array<{
+      aspek: string;
+      perluBimbingan: string;
+      cukup: string;
+      baik: string;
+      sangatBaik: string;
+    }>;
+    interval?: Array<{
+      rentang: string;
+      min: number;
+      max: number;
+      label: string;
+      tindakLanjut: string;
+    }>;
+  }>(raw);
+
+  const fallback = createDefaultKKTP();
+  return {
+    model,
+    deskripsi: Array.isArray(parsed.deskripsi) && parsed.deskripsi.length
+      ? parsed.deskripsi.map((d) => ({ id: uid('dk'), kriteria: String(d), memadai: true }))
+      : fallback.deskripsi,
+    rubrik: Array.isArray(parsed.rubrik) && parsed.rubrik.length
+      ? parsed.rubrik.map((r) => ({ id: uid('rb'), ...r }))
+      : fallback.rubrik,
+    interval: Array.isArray(parsed.interval) && parsed.interval.length
+      ? parsed.interval.map((it) => ({ id: uid('iv'), ...it }))
+      : fallback.interval,
+  };
+}
+
+export async function generateModulAjarWithAi(
+  profile: GlobalProfile,
+  project: Project,
+  tp: TPItem,
+  cp: CPItem | undefined,
+  options: { modelPembelajaran: string; saranaMedia: string; jumlahPertemuan: number }
+): Promise<ModulAjar> {
+  const prompt = `Anda adalah penyusun Modul Ajar Kurikulum Merdeka yang profesional dan ramah guru.
+Susun Modul Ajar lengkap berdasarkan data grounding berikut:
+- Sekolah: ${profile.schoolName}
+- Mapel / Kelas / Fase: ${project.mapel} / Kelas ${project.kelas} / Fase ${project.fase}
+- Elemen CP: ${cp?.elemen || '-'}
+- Teks CP: ${cp?.teksCP || '-'}
+- Kode TP: ${tp.kode}
+- Tujuan Pembelajaran: ${tp.tujuan}
+- Materi Pokok: ${tp.materiPokok}
+- Alokasi Waktu TP: ${tp.jp} JP
+- Profil Pelajar Pancasila: ${tp.dimensiP3.join(', ')}
+- Model Pembelajaran: ${options.modelPembelajaran}
+- Sarana / Media Lokal: ${options.saranaMedia || 'Menyesuaikan lingkungan sekolah'}
+- Jumlah Pertemuan: ${options.jumlahPertemuan}
+
+Keluarkan output HANYA JSON murni sesuai skema:
+{
+  "judul": "Judul Modul Ajar menarik",
+  "infoUmum": {
+    "kompetensiAwal": "...",
+    "profilPelajarPancasila": "...",
+    "targetPesertaDidik": "...",
+    "saranaPrasarana": "...",
+    "modelPembelajaran": "${options.modelPembelajaran}"
+  },
+  "komponenInti": {
+    "tujuanPembelajaran": "...",
+    "pemahamanBermakna": "...",
+    "pertanyaanPemantik": "..."
+  },
+  "kegiatan": [
+    {
+      "pertemuanKe": 1,
+      "alokasiMenit": "${project.jpPerPertemuan} JP",
+      "pendahuluan": "...",
+      "inti": "Susun langkah inti sesuai sintaks ${options.modelPembelajaran}...",
+      "penutup": "..."
+    }
+  ],
+  "asesmenSingkat": {
+    "diagnostik": "...",
+    "formatif": "...",
+    "sumatif": "..."
+  },
+  "ringkasanMateri": "Ringkasan materi siap dibaca peserta didik...",
+  "lkpd": {
+    "judul": "Judul LKPD",
+    "petunjuk": "Langkah pengerjaan LKPD...",
+    "aktivitas": "Aktivitas/soal LKPD siap cetak..."
+  }
+}
+Pastikan array "kegiatan" berisi tepat ${options.jumlahPertemuan} pertemuan.`;
+
+  const raw = await callGemini(profile, prompt, true);
+  const parsed = safeJsonParse<Partial<ModulAjar>>(raw);
+
+  return {
+    id: uid('mod'),
+    tpId: tp.id,
+    judul: parsed.judul || `Modul Ajar ${project.mapel}: ${tp.materiPokok}`,
+    modelPembelajaran: options.modelPembelajaran,
+    saranaMedia: options.saranaMedia,
+    jumlahPertemuan: options.jumlahPertemuan,
+    infoUmum: {
+      kompetensiAwal: parsed.infoUmum?.kompetensiAwal || 'Peserta didik memahami konsep dasar sebelumnya.',
+      profilPelajarPancasila: parsed.infoUmum?.profilPelajarPancasila || tp.dimensiP3.join(', '),
+      targetPesertaDidik: parsed.infoUmum?.targetPesertaDidik || 'Peserta didik reguler.',
+      saranaPrasarana: parsed.infoUmum?.saranaPrasarana || options.saranaMedia || 'Buku teks, papan tulis, LKPD.',
+      modelPembelajaran: parsed.infoUmum?.modelPembelajaran || options.modelPembelajaran,
+    },
+    komponenInti: {
+      tujuanPembelajaran: parsed.komponenInti?.tujuanPembelajaran || tp.tujuan,
+      pemahamanBermakna: parsed.komponenInti?.pemahamanBermakna || '',
+      pertanyaanPemantik: parsed.komponenInti?.pertanyaanPemantik || '',
+    },
+    kegiatan: Array.isArray(parsed.kegiatan) && parsed.kegiatan.length
+      ? parsed.kegiatan
+      : [
+          {
+            pertemuanKe: 1,
+            alokasiMenit: `${project.jpPerPertemuan} JP`,
+            pendahuluan: 'Salam, doa, apersepsi, penyampaian tujuan.',
+            inti: `Kegiatan inti dengan model ${options.modelPembelajaran}.`,
+            penutup: 'Refleksi, simpulan, doa penutup.',
+          },
+        ],
+    asesmenSingkat: {
+      diagnostik: parsed.asesmenSingkat?.diagnostik || '',
+      formatif: parsed.asesmenSingkat?.formatif || '',
+      sumatif: parsed.asesmenSingkat?.sumatif || '',
+    },
+    ringkasanMateri: parsed.ringkasanMateri || '',
+    lkpd: {
+      judul: parsed.lkpd?.judul || `LKPD: ${tp.materiPokok}`,
+      petunjuk: parsed.lkpd?.petunjuk || '',
+      aktivitas: parsed.lkpd?.aktivitas || '',
+    },
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export async function generateAssessmentWithAi(
+  profile: GlobalProfile,
+  project: Project,
+  tp: TPItem,
+  options: { jenis: 'formatif' | 'sumatif'; jumlahPG: number; jumlahIsian: number; jumlahUraian: number }
+): Promise<Assessment> {
+  const prompt = `Anda adalah pakar asesmen Kurikulum Merdeka.
+Susun Kisi-Kisi, Paket Soal, Kunci Jawaban, dan Pedoman Penskoran untuk:
+- Mapel / Kelas / Fase: ${project.mapel} / Kelas ${project.kelas} / Fase ${project.fase}
+- Jenis Asesmen: ${options.jenis === 'formatif' ? 'Formatif' : 'Sumatif'}
+- Kode TP: ${tp.kode}
+- Tujuan Pembelajaran: ${tp.tujuan}
+- Materi Pokok: ${tp.materiPokok}
+- Komposisi Soal: ${options.jumlahPG} Pilihan Ganda (4 opsi A-D), ${options.jumlahIsian} Isian Singkat, ${options.jumlahUraian} Uraian.
+
+Keluarkan output HANYA JSON murni:
+{
+  "judul": "Judul Asesmen",
+  "kisiKisi": [
+    {
+      "no": 1,
+      "tpKode": "${tp.kode}",
+      "indikatorSoal": "...",
+      "levelKognitif": "C2 (Memahami)",
+      "bentukSoal": "Pilihan Ganda",
+      "nomorSoal": "1"
+    }
+  ],
+  "soal": [
+    {
+      "nomor": 1,
+      "bentuk": "Pilihan Ganda",
+      "pertanyaan": "...",
+      "pilihan": ["A. ...", "B. ...", "C. ...", "D. ..."],
+      "kunciJawaban": "A. ...",
+      "skorMaks": 10
+    }
+  ],
+  "pedomanPenskoran": "Penjelasan perhitungan nilai akhir skala 0-100"
+}`;
+
+  const raw = await callGemini(profile, prompt, true);
+  const parsed = safeJsonParse<Partial<Assessment>>(raw);
+
+  return {
+    id: uid('asm'),
+    tpId: tp.id,
+    judul: parsed.judul || `Asesmen ${options.jenis === 'formatif' ? 'Formatif' : 'Sumatif'}: ${tp.materiPokok}`,
+    jenis: options.jenis,
+    lingkupMateri: tp.materiPokok,
+    kisiKisi: Array.isArray(parsed.kisiKisi)
+      ? parsed.kisiKisi.map((k, idx) => ({
+          id: uid('kk'),
+          no: k.no || idx + 1,
+          tpKode: k.tpKode || tp.kode,
+          indikatorSoal: k.indikatorSoal || '',
+          levelKognitif: k.levelKognitif || 'C2',
+          bentukSoal: k.bentukSoal || 'Pilihan Ganda',
+          nomorSoal: String(k.nomorSoal || idx + 1),
+        }))
+      : [],
+    soal: Array.isArray(parsed.soal)
+      ? parsed.soal.map((s, idx) => ({
+          id: uid('sl'),
+          nomor: s.nomor || idx + 1,
+          bentuk:
+            s.bentuk === 'Isian Singkat' || s.bentuk === 'Uraian'
+              ? s.bentuk
+              : 'Pilihan Ganda',
+          pertanyaan: s.pertanyaan || '',
+          pilihan: s.pilihan,
+          kunciJawaban: s.kunciJawaban || '',
+          skorMaks: Number(s.skorMaks) || 10,
+        }))
+      : [],
+    pedomanPenskoran: parsed.pedomanPenskoran || 'Nilai Akhir = (Skor Perolehan / Skor Maksimal) × 100',
+    updatedAt: new Date().toISOString(),
+  };
+}
