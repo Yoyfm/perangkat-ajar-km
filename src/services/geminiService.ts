@@ -47,7 +47,77 @@ function safeJsonParse<T>(rawText: string): T {
   }
 }
 
+async function callOpenAICompatible(profile: GlobalProfile, prompt: string, expectJson = true): Promise<string> {
+  const apiKey = (profile.customApiKey || '').trim();
+  const baseUrl = (profile.customApiBaseUrl || 'https://nbytes.id/v1').trim().replace(/\/+$/, '');
+  const model = (profile.customApiModel || 'deepseek-v4.1-flash-1017-hemat').trim();
+
+  if (!apiKey) {
+    throw new Error('API Key Custom / nbytes.id belum diisi. Silakan masukkan API Key di menu Dashboard & Pengaturan.');
+  }
+  if (!baseUrl) {
+    throw new Error('URL Endpoint API belum diisi.');
+  }
+
+  const endpoint = baseUrl.endsWith('/chat/completions') ? baseUrl : `${baseUrl}/chat/completions`;
+  const systemMsg = expectJson
+    ? 'Anda adalah asisten Kurikulum Merdeka. Balas HANYA dengan JSON murni yang valid tanpa teks pembuka/penutup atau markdown code fence.'
+    : 'Anda adalah asisten Kurikulum Merdeka yang membantu menyusun perangkat ajar.';
+
+  let res: Response;
+  try {
+    res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        temperature: 0.4,
+        messages: [
+          { role: 'system', content: systemMsg },
+          { role: 'user', content: prompt },
+        ],
+      }),
+    });
+  } catch {
+    throw new Error(`Gagal terhubung ke endpoint ${endpoint}. Periksa koneksi internet atau dukungan CORS server API.`);
+  }
+
+  if (!res.ok) {
+    let errDetail = '';
+    try {
+      const errData = await res.json();
+      errDetail = errData?.error?.message || errData?.message || '';
+    } catch {
+      errDetail = '';
+    }
+    if (res.status === 401 || res.status === 403) {
+      throw new Error(`API Key tidak valid atau ditolak (${res.status}). ${errDetail}`.trim());
+    }
+    if (res.status === 404) {
+      throw new Error(`Endpoint atau model "${model}" tidak ditemukan (404). ${errDetail}`.trim());
+    }
+    if (res.status === 429) {
+      throw new Error('Kuota / rate limit API tercapai (429). Tunggu sebentar lalu coba lagi.');
+    }
+    throw new Error(`API mengembalikan error (${res.status}). ${errDetail}`.trim());
+  }
+
+  const data = await res.json();
+  const text: string | undefined = data?.choices?.[0]?.message?.content;
+  if (!text) {
+    throw new Error('Server API tidak mengembalikan konten teks.');
+  }
+  return text;
+}
+
 async function callGemini(profile: GlobalProfile, prompt: string, expectJson = true): Promise<string> {
+  if (profile.aiProvider === 'openai') {
+    return callOpenAICompatible(profile, prompt, expectJson);
+  }
+
   const apiKey = profile.geminiApiKey.trim();
   if (!apiKey) {
     throw new Error('Gemini API Key belum diisi. Silakan masukkan API Key di menu Dashboard & Pengaturan.');
@@ -104,10 +174,12 @@ async function callGemini(profile: GlobalProfile, prompt: string, expectJson = t
 }
 
 export async function testGeminiConnection(profile: GlobalProfile): Promise<string> {
-  const model = getActiveModel(profile);
+  const isCustom = profile.aiProvider === 'openai';
+  const model = isCustom ? (profile.customApiModel || 'deepseek-v4.1-flash-1017-hemat').trim() : getActiveModel(profile);
   const text = await callGemini(profile, 'Balas hanya dengan JSON: {"status":"ok","pesan":"Koneksi berhasil"}', true);
   const parsed = safeJsonParse<{ status?: string; pesan?: string }>(text);
-  return `${parsed.pesan || 'Koneksi berhasil'} (Model: ${model})`;
+  const providerLabel = isCustom ? 'OpenAI-Compatible' : 'Gemini';
+  return `${parsed.pesan || 'Koneksi berhasil'} (${providerLabel} • Model: ${model})`;
 }
 
 export async function generateAtpFromCp(

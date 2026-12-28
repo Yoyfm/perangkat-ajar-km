@@ -42,6 +42,8 @@ export interface KKTP {
   interval: KKTPIntervalItem[];
 }
 
+export type AIProvider = 'gemini' | 'openai';
+
 export interface GlobalProfile {
   schoolName: string;
   schoolAddress: string;
@@ -52,9 +54,13 @@ export interface GlobalProfile {
   teacherName: string;
   teacherNip: string;
   defaultPaperSize: PaperSize;
+  aiProvider: AIProvider;
   geminiApiKey: string;
   geminiModel: string;
   customGeminiModel: string;
+  customApiBaseUrl: string;
+  customApiKey: string;
+  customApiModel: string;
 }
 
 export interface CPItem {

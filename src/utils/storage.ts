@@ -16,9 +16,13 @@ export function createEmptyProfile(): GlobalProfile {
     teacherName: '',
     teacherNip: '',
     defaultPaperSize: 'A4',
+    aiProvider: 'gemini',
     geminiApiKey: '',
     geminiModel: 'gemini-2.5-flash',
     customGeminiModel: '',
+    customApiBaseUrl: 'https://nbytes.id/v1',
+    customApiKey: '',
+    customApiModel: 'deepseek-v4.1-flash-1017-hemat',
   };
 }
 

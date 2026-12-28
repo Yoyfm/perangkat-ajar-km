@@ -319,9 +319,13 @@ export function buildDemoState(existing?: AppState): AppState {
     teacherName: 'Yfm, S.Pd.',
     teacherNip: '199208152019032005',
     defaultPaperSize: 'A4' as const,
+    aiProvider: 'gemini' as const,
     geminiApiKey: '',
     geminiModel: 'gemini-2.5-flash',
     customGeminiModel: '',
+    customApiBaseUrl: 'https://nbytes.id/v1',
+    customApiKey: '',
+    customApiModel: 'deepseek-v4.1-flash-1017-hemat',
   };
 
   const keepOtherProjects = (existing?.projects || []).filter((p) => p.id !== demoProject.id);

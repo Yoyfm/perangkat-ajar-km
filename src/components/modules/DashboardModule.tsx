@@ -116,14 +116,15 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
   return (
     <div className="space-y-6">
       {/* Hero Banner */}
-      <div className="rounded-2xl bg-gradient-to-r from-brand-900 via-brand-800 to-edu-700 text-white p-6 shadow-md">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="glass-hero rounded-2xl text-white p-6 sm:p-7 relative overflow-hidden">
+        <div className="absolute -bottom-10 left-1/4 right-1/4 h-20 bg-cyan-400/25 blur-3xl pointer-events-none" />
+        <div className="relative flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold bg-white/15 px-3 py-1 rounded-full mb-3">
-              <Sparkles className="w-3.5 h-3.5" /> Kurikulum Merdeka • Rantai Data Terintegrasi
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold bg-cyan-400/15 border border-cyan-300/35 text-cyan-100 px-3 py-1 rounded-full mb-3">
+              <Sparkles className="w-3.5 h-3.5 text-amber-300" /> Kurikulum Merdeka • Rantai Data Terintegrasi
             </span>
-            <h2 className="text-2xl font-bold tracking-tight">Dashboard &amp; Pengaturan Perangkat Ajar</h2>
-            <p className="text-sm text-blue-100 mt-1 max-w-2xl">
+            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">Dashboard &amp; Pengaturan Perangkat Ajar</h2>
+            <p className="text-sm text-cyan-100/80 mt-1.5 max-w-2xl leading-relaxed">
               Susun CP → ATP &amp; KKTP → Prota → Promes → Modul Ajar → Asesmen &amp; Nilai dalam satu alur terhubung.
               Semua tersimpan otomatis di browser Anda dan siap diekspor ke Word (.docx).
             </p>
@@ -131,7 +132,7 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
           <div className="flex flex-wrap gap-2 shrink-0">
             <button
               onClick={onLoadDemo}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white font-semibold text-sm shadow transition"
+              className="btn-glow-teal inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-white font-semibold text-sm transition"
             >
               <Sparkles className="w-4 h-4" />
               Isi Contoh Data (Demo)
@@ -154,7 +155,7 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
           </div>
           <button
             onClick={() => setShowNewForm((v) => !v)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-brand-800 hover:bg-brand-700 text-white text-sm font-medium transition"
+            className="btn-glow-blue inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-white text-sm font-semibold transition"
           >
             <FolderPlus className="w-4 h-4" />
             Proyek Baru
@@ -470,53 +471,106 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                 <KeyRound className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="font-bold text-slate-900 text-sm">Pengaturan Gemini API</h3>
-                <p className="text-[11px] text-slate-500">Tersimpan aman hanya di browser Anda.</p>
+                <h3 className="font-bold text-slate-900 text-sm">Pengaturan Provider AI</h3>
+                <p className="text-[11px] text-slate-500">Tersimpan aman hanya di browser Anda (localStorage).</p>
               </div>
             </div>
 
             <div className="space-y-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">API Key</label>
-                <input
-                  type="password"
-                  value={profile.geminiApiKey}
-                  onChange={(e) => onUpdateProfile({ geminiApiKey: e.target.value })}
-                  placeholder="AIzaSy..."
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Model Gemini</label>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Provider AI</label>
                 <select
-                  value={profile.geminiModel}
-                  onChange={(e) => onUpdateProfile({ geminiModel: e.target.value })}
+                  value={profile.aiProvider || 'gemini'}
+                  onChange={(e) => onUpdateProfile({ aiProvider: e.target.value as 'gemini' | 'openai' })}
                   className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white"
                 >
-                  {GEMINI_MODELS.map((m) => (
-                    <option key={m.value} value={m.value}>
-                      {m.label}
-                    </option>
-                  ))}
+                  <option value="gemini">Google Gemini API</option>
+                  <option value="openai">OpenAI-Compatible (Custom / nbytes.id)</option>
                 </select>
               </div>
-              {profile.geminiModel === 'custom' && (
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Nama Model Kustom</label>
-                  <input
-                    type="text"
-                    value={profile.customGeminiModel}
-                    onChange={(e) => onUpdateProfile({ customGeminiModel: e.target.value })}
-                    placeholder="mis: gemini-2.5-flash"
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
-                  />
-                </div>
+
+              {(profile.aiProvider || 'gemini') === 'gemini' ? (
+                <>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">API Key Gemini</label>
+                    <input
+                      type="password"
+                      value={profile.geminiApiKey}
+                      onChange={(e) => onUpdateProfile({ geminiApiKey: e.target.value })}
+                      placeholder="AIzaSy..."
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">Model Gemini</label>
+                    <select
+                      value={profile.geminiModel}
+                      onChange={(e) => onUpdateProfile({ geminiModel: e.target.value })}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white"
+                    >
+                      {GEMINI_MODELS.map((m) => (
+                        <option key={m.value} value={m.value}>
+                          {m.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  {profile.geminiModel === 'custom' && (
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">Nama Model Kustom</label>
+                      <input
+                        type="text"
+                        value={profile.customGeminiModel}
+                        onChange={(e) => onUpdateProfile({ customGeminiModel: e.target.value })}
+                        placeholder="mis: gemini-2.5-flash"
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                      />
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">URL Endpoint</label>
+                    <input
+                      type="url"
+                      value={profile.customApiBaseUrl ?? 'https://nbytes.id/v1'}
+                      onChange={(e) => onUpdateProfile({ customApiBaseUrl: e.target.value })}
+                      placeholder="https://nbytes.id/v1"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">Model</label>
+                    <input
+                      type="text"
+                      value={profile.customApiModel ?? 'deepseek-v4.1-flash-1017-hemat'}
+                      onChange={(e) => onUpdateProfile({ customApiModel: e.target.value })}
+                      placeholder="deepseek-v4.1-flash-1017-hemat"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">API Key (nbytes.id / Custom)</label>
+                    <input
+                      type="password"
+                      value={profile.customApiKey ?? ''}
+                      onChange={(e) => onUpdateProfile({ customApiKey: e.target.value })}
+                      placeholder="nbk_..."
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                    />
+                    <p className="text-[10px] text-cyan-200/70 mt-1">
+                      Tempel API key Anda di sini. Hanya tersimpan di browser lokal, tidak diunggah ke GitHub.
+                    </p>
+                  </div>
+                </>
               )}
+
               <button
                 type="button"
                 disabled={testingApi}
                 onClick={handleTestApi}
-                className="w-full inline-flex items-center justify-center gap-2 py-2 px-4 rounded-xl bg-brand-800 hover:bg-brand-700 disabled:opacity-60 text-white text-sm font-semibold transition"
+                className="btn-glow-blue w-full inline-flex items-center justify-center gap-2 py-2 px-4 rounded-xl disabled:opacity-60 text-white text-sm font-semibold transition"
               >
                 {testingApi ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
                 Uji Koneksi API
