@@ -3,9 +3,10 @@ import { AcademicCalendar, KKTP, PaperSize } from '../types/app';
 export const STORAGE_KEY = 'perangkat_ajar_km_state_v1';
 
 export const GEMINI_MODELS = [
-  { value: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash (Cepat & Disarankan)' },
-  { value: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro (Analisis Mendalam)' },
-  { value: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash (Alternatif)' },
+  { value: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash (Cepat & Disarankan)' },
+  { value: 'gemini-3.5-flash', label: 'Gemini 3.5 Flash (Stabil)' },
+  { value: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite (Hemat & Ringan)' },
+  { value: 'gemini-4-argon', label: 'Gemini 4 Argon (Analisis Mendalam)' },
   { value: 'custom', label: 'Model Kustom (Input Manual)...' },
 ];
 

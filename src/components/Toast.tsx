@@ -16,14 +16,14 @@ export const ToastContainer: React.FC<ToastProps> = ({ toasts, onDismiss }) => {
   if (!toasts.length) return null;
 
   return (
-    <div className="fixed bottom-20 right-4 z-50 flex flex-col gap-2 max-w-sm w-full px-2 sm:bottom-5 sm:px-0">
+    <div className="fixed bottom-20 right-4 z-[100] flex flex-col gap-2 max-w-sm w-[calc(100vw-2rem)] sm:bottom-5">
       {toasts.map((t) => {
         const styles =
           t.type === 'success'
-            ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+            ? 'bg-[#08241d]/95 border-emerald-400/50 text-emerald-100'
             : t.type === 'error'
-            ? 'bg-rose-50 border-rose-200 text-rose-900'
-            : 'bg-blue-50 border-blue-200 text-blue-900';
+            ? 'bg-[#2a0f18]/95 border-rose-400/50 text-rose-100'
+            : 'bg-[#0a2236]/95 border-cyan-400/50 text-cyan-100';
         const Icon =
           t.type === 'success'
             ? CheckCircle2
@@ -32,21 +32,21 @@ export const ToastContainer: React.FC<ToastProps> = ({ toasts, onDismiss }) => {
             : Info;
         const iconColor =
           t.type === 'success'
-            ? 'text-emerald-600'
+            ? 'text-emerald-400'
             : t.type === 'error'
-            ? 'text-rose-600'
-            : 'text-blue-600';
+            ? 'text-rose-400'
+            : 'text-cyan-400';
 
         return (
           <div
             key={t.id}
-            className={`flex items-start gap-2.5 p-3.5 rounded-xl border shadow-lg text-sm transition-all ${styles}`}
+            className={`flex items-start gap-2.5 p-3.5 rounded-xl border backdrop-blur-xl shadow-2xl text-sm transition-all ${styles}`}
           >
             <Icon className={`w-5 h-5 shrink-0 mt-0.5 ${iconColor}`} />
-            <p className="flex-1 leading-snug">{t.message}</p>
+            <p className="flex-1 leading-snug font-medium">{t.message}</p>
             <button
               onClick={() => onDismiss(t.id)}
-              className="opacity-60 hover:opacity-100 transition-opacity"
+              className="opacity-70 hover:opacity-100 transition-opacity p-0.5"
               aria-label="Tutup notifikasi"
             >
               <X className="w-4 h-4" />

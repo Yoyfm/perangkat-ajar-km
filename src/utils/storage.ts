@@ -18,7 +18,7 @@ export function createEmptyProfile(): GlobalProfile {
     defaultPaperSize: 'A4',
     aiProvider: 'gemini',
     geminiApiKey: '',
-    geminiModel: 'gemini-2.5-flash',
+    geminiModel: 'gemini-3.8-flash',
     customGeminiModel: '',
     customApiBaseUrl: 'https://nbytes.id/v1',
     customApiKey: '',
@@ -67,6 +67,9 @@ export function loadState(): AppState {
     const mergedProfile = { ...createEmptyProfile(), ...(parsed.globalProfile || {}) };
     if (mergedProfile.customApiModel === 'deepseek-v4.1-flash-1017-hemat') {
       mergedProfile.customApiModel = 'deepseek-v4.1-flash-hemat';
+    }
+    if (mergedProfile.geminiModel === 'gemini-2.5-flash' || mergedProfile.geminiModel === 'gemini-2.0-flash') {
+      mergedProfile.geminiModel = 'gemini-3.8-flash';
     }
     return {
       version: parsed.version || 1,

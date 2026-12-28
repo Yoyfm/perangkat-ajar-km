@@ -14,9 +14,49 @@ import { uid } from '../utils/storage';
 function getActiveModel(profile: GlobalProfile): string {
   if (profile.geminiModel === 'custom') {
     const m = profile.customGeminiModel.trim();
-    return m || 'gemini-2.5-flash';
+    return m || 'gemini-3.8-flash';
   }
-  return profile.geminiModel || 'gemini-2.5-flash';
+  return profile.geminiModel || 'gemini-3.8-flash';
+}
+
+export async function listAvailableModels(profile: GlobalProfile): Promise<string[]> {
+  if (profile.aiProvider === 'openai') {
+    const apiKey = (profile.customApiKey || '').trim();
+    const baseUrl = (profile.customApiBaseUrl || 'https://nbytes.id/v1').trim().replace(/\/+$/, '');
+    if (!apiKey) {
+      throw new Error('Isi API Key Custom / nbytes.id terlebih dahulu.');
+    }
+    const res = await fetch(`${baseUrl}/models`, {
+      headers: { Authorization: `Bearer ${apiKey}` },
+    });
+    if (!res.ok) {
+      throw new Error(`Gagal memuat daftar model (${res.status}).`);
+    }
+    const data = await res.json();
+    const list: string[] = Array.isArray(data?.data)
+      ? data.data.map((m: { id?: string }) => String(m?.id || '')).filter(Boolean)
+      : [];
+    return list;
+  }
+
+  const apiKey = profile.geminiApiKey.trim();
+  if (!apiKey) {
+    throw new Error('Isi API Key Gemini terlebih dahulu.');
+  }
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`
+  );
+  if (!res.ok) {
+    throw new Error(`Gagal memuat daftar model Gemini (${res.status}).`);
+  }
+  const data = await res.json();
+  const models: Array<{ name?: string; supportedGenerationMethods?: string[] }> = Array.isArray(data?.models)
+    ? data.models
+    : [];
+  return models
+    .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+    .map((m) => String(m.name || '').replace(/^models\//, ''))
+    .filter(Boolean);
 }
 
 function stripCodeFences(raw: string): string {

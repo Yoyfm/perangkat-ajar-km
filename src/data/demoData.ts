@@ -321,7 +321,7 @@ export function buildDemoState(existing?: AppState): AppState {
     defaultPaperSize: 'A4' as const,
     aiProvider: 'gemini' as const,
     geminiApiKey: '',
-    geminiModel: 'gemini-2.5-flash',
+    geminiModel: 'gemini-3.8-flash',
     customGeminiModel: '',
     customApiBaseUrl: 'https://nbytes.id/v1',
     customApiKey: '',

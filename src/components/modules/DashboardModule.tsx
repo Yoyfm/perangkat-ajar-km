@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { GlobalProfile, NavTab, PaperSize, Project } from '../../types/app';
 import { FASE_OPTIONS, GEMINI_MODELS, PAPER_SIZES_TWIPS } from '../../data/constants';
-import { testGeminiConnection } from '../../services/geminiService';
+import { listAvailableModels, testGeminiConnection } from '../../services/geminiService';
 
 interface DashboardModuleProps {
   profile: GlobalProfile;
@@ -57,6 +57,8 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
   notify,
 }) => {
   const [testingApi, setTestingApi] = useState(false);
+  const [loadingModels, setLoadingModels] = useState(false);
+  const [fetchedGeminiModels, setFetchedGeminiModels] = useState<string[]>([]);
   const [showNewForm, setShowNewForm] = useState(false);
   const [newProj, setNewProj] = useState({
     name: '',
@@ -79,6 +81,30 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
       notify('error', err instanceof Error ? err.message : 'Gagal menguji koneksi API.');
     } finally {
       setTestingApi(false);
+    }
+  };
+
+  const handleFetchModels = async () => {
+    setLoadingModels(true);
+    try {
+      const models = await listAvailableModels(profile);
+      if (!models.length) {
+        notify('info', 'Tidak ada model yang ditemukan untuk API key ini.');
+      } else if (profile.aiProvider === 'openai') {
+        onUpdateProfile({ customApiModel: models[0] });
+        notify('success', `Ditemukan ${models.length} model aktif!`);
+      } else {
+        setFetchedGeminiModels(models);
+        const preferred =
+          models.find((m) => m.includes('flash') && !m.includes('image') && !m.includes('audio')) ||
+          models[0];
+        onUpdateProfile({ geminiModel: 'custom', customGeminiModel: preferred });
+        notify('success', `Berhasil memuat ${models.length} model Gemini! Otomatis pilih: ${preferred}`);
+      }
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal memuat daftar model.');
+    } finally {
+      setLoadingModels(false);
     }
   };
 
@@ -502,7 +528,17 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">Model Gemini</label>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block text-xs font-semibold text-slate-600">Model Gemini</label>
+                      <button
+                        type="button"
+                        disabled={loadingModels}
+                        onClick={handleFetchModels}
+                        className="text-[11px] font-semibold text-cyan-300 hover:underline disabled:opacity-50"
+                      >
+                        {loadingModels ? 'Memuat...' : 'Muat model dari API Key'}
+                      </button>
+                    </div>
                     <select
                       value={profile.geminiModel}
                       onChange={(e) => onUpdateProfile({ geminiModel: e.target.value })}
@@ -515,6 +551,26 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                       ))}
                     </select>
                   </div>
+                  {fetchedGeminiModels.length > 0 && (
+                    <div>
+                      <label className="block text-[11px] font-semibold text-emerald-300 mb-1">
+                        Pilih dari {fetchedGeminiModels.length} model aktif API Key Anda:
+                      </label>
+                      <select
+                        value={profile.customGeminiModel}
+                        onChange={(e) =>
+                          onUpdateProfile({ geminiModel: 'custom', customGeminiModel: e.target.value })
+                        }
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs bg-white"
+                      >
+                        {fetchedGeminiModels.map((m) => (
+                          <option key={m} value={m}>
+                            {m}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                   {profile.geminiModel === 'custom' && (
                     <div>
                       <label className="block text-xs font-semibold text-slate-600 mb-1">Nama Model Kustom</label>
@@ -522,7 +578,7 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                         type="text"
                         value={profile.customGeminiModel}
                         onChange={(e) => onUpdateProfile({ customGeminiModel: e.target.value })}
-                        placeholder="mis: gemini-2.5-flash"
+                        placeholder="mis: gemini-3.8-flash"
                         className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
                       />
                     </div>
