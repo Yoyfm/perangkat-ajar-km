@@ -10,6 +10,24 @@ import {
 } from '../types/app';
 import { createDefaultKKTP } from '../data/constants';
 import { uid } from '../utils/storage';
+import { autoDistributePromes, getEffectiveJP } from '../utils/calendar';
+
+export function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function fetchWithRetry(url: string, init: RequestInit, maxRetries = 2): Promise<Response> {
+  let attempt = 0;
+  while (true) {
+    const res = await fetch(url, init);
+    if ((res.status === 429 || res.status === 503) && attempt < maxRetries) {
+      attempt += 1;
+      await sleep(2000 * attempt);
+      continue;
+    }
+    return res;
+  }
+}
 
 function getActiveModel(profile: GlobalProfile): string {
   if (profile.geminiModel === 'custom') {
@@ -106,7 +124,7 @@ async function callOpenAICompatible(profile: GlobalProfile, prompt: string, expe
 
   let res: Response;
   try {
-    res = await fetch(endpoint, {
+    res = await fetchWithRetry(endpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -176,7 +194,7 @@ async function callGemini(profile: GlobalProfile, prompt: string, expectJson = t
 
   let res: Response;
   try {
-    res = await fetch(endpoint, {
+    res = await fetchWithRetry(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -587,5 +605,243 @@ Keluarkan output HANYA JSON murni:
       : [],
     pedomanPenskoran: parsed.pedomanPenskoran || 'Nilai Akhir = (Skor Perolehan / Skor Maksimal) × 100',
     updatedAt: new Date().toISOString(),
+  };
+}
+
+export type PipelineScope = 'all' | 'sem1' | 'first1';
+
+export interface FullPipelineOptions {
+  scope: PipelineScope;
+  modelPembelajaran: string;
+  jumlahPertemuan: number;
+  saranaMedia: string;
+  includeAssessment: boolean;
+  jenisAsesmen: 'formatif' | 'sumatif';
+  reuseExistingAtp?: boolean;
+}
+
+export interface PipelineProgress {
+  percent: number;
+  stage: string;
+  detail: string;
+  log?: string;
+}
+
+export interface FullPipelineResult {
+  stopped: boolean;
+  atpCount: number;
+  modulCount: number;
+  asesmenCount: number;
+  errors: string[];
+}
+
+export async function runFullPipelineGeneration(
+  profile: GlobalProfile,
+  project: Project,
+  options: FullPipelineOptions,
+  callbacks: {
+    onProgress: (p: PipelineProgress) => void;
+    onProjectPatch: (patch: Partial<Project>) => void;
+    shouldStop: () => boolean;
+  }
+): Promise<FullPipelineResult> {
+  const errors: string[] = [];
+  let currentAtp = project.atp;
+  let currentModuls = [...project.modulAjar];
+  let currentAssessments = [...project.assessments];
+
+  // Stage 1: ATP & KKTP
+  if (!options.reuseExistingAtp || currentAtp.length === 0) {
+    callbacks.onProgress({
+      percent: 8,
+      stage: 'Tahap 1/4: Menyusun ATP & KKTP',
+      detail: `Menganalisis ${project.cps.length} Elemen CP resmi menjadi TP & KKTP...`,
+      log: '⏳ Tahap 1/4: Menyusun ATP & KKTP dari CP resmi...',
+    });
+
+    const targetSem1 = getEffectiveJP(project, 1);
+    const targetSem2 = getEffectiveJP(project, 2);
+    currentAtp = await generateAtpFromCp(profile, project, project.cps, targetSem1, targetSem2);
+
+    // Stage 2: Prota & Promes (automatic)
+    const tempProj = { ...project, atp: currentAtp };
+    const promes1 = autoDistributePromes(tempProj, 1);
+    const promes2 = autoDistributePromes({ ...tempProj, promes: promes1 }, 2);
+
+    // Replace old modul/asesmen tied to old TP IDs only if regenerating ATP from scratch
+    currentModuls = [];
+    currentAssessments = [];
+
+    callbacks.onProjectPatch({
+      atp: currentAtp,
+      promes: promes2,
+      modulAjar: currentModuls,
+      assessments: currentAssessments,
+    });
+
+    callbacks.onProgress({
+      percent: 25,
+      stage: 'Tahap 2/4: Prota & Promes Otomatis',
+      detail: `${currentAtp.length} TP berhasil disusun. Prota & Promes Semester 1–2 otomatis terdistribusi!`,
+      log: `✓ ATP & KKTP (${currentAtp.length} TP) + Prota + Promes selesai disusun.`,
+    });
+  } else {
+    const tempProj = { ...project, atp: currentAtp };
+    const promes1 = autoDistributePromes(tempProj, 1);
+    const promes2 = autoDistributePromes({ ...tempProj, promes: promes1 }, 2);
+    callbacks.onProjectPatch({ promes: promes2 });
+    callbacks.onProgress({
+      percent: 25,
+      stage: 'Tahap 2/4: Menggunakan ATP & Promes Aktif',
+      detail: `Menggunakan ${currentAtp.length} TP yang sudah ada & memperbarui Promes otomatis.`,
+      log: `✓ Menggunakan ${currentAtp.length} TP aktif + Promes diperbarui.`,
+    });
+  }
+
+  if (callbacks.shouldStop()) {
+    return {
+      stopped: true,
+      atpCount: currentAtp.length,
+      modulCount: currentModuls.length,
+      asesmenCount: currentAssessments.length,
+      errors,
+    };
+  }
+
+  const targetTps =
+    options.scope === 'first1'
+      ? currentAtp.slice(0, 1)
+      : options.scope === 'sem1'
+      ? currentAtp.filter((t) => t.semester === 1)
+      : currentAtp;
+
+  const totalWorkUnits = targetTps.length * (options.includeAssessment ? 2 : 1);
+  let completedUnits = 0;
+
+  const workingProject: Project = { ...project, atp: currentAtp };
+
+  // Stage 3: Modul Ajar & LKPD
+  for (let i = 0; i < targetTps.length; i += 1) {
+    if (callbacks.shouldStop()) {
+      return {
+        stopped: true,
+        atpCount: currentAtp.length,
+        modulCount: currentModuls.length,
+        asesmenCount: currentAssessments.length,
+        errors,
+      };
+    }
+
+    const tp = targetTps[i];
+    const cp = project.cps.find((c) => c.id === tp.cpId);
+    const pct = 25 + Math.round((completedUnits / Math.max(1, totalWorkUnits)) * 75);
+
+    callbacks.onProgress({
+      percent: Math.min(95, pct),
+      stage: `Tahap 3/4: Menyusun Modul Ajar (${i + 1}/${targetTps.length})`,
+      detail: `Membuat Modul Ajar & LKPD untuk ${tp.kode} — ${tp.materiPokok}...`,
+      log: `⏳ Menyusun Modul Ajar ${tp.kode} (${tp.materiPokok})...`,
+    });
+
+    try {
+      const modul = await generateModulAjarWithAi(profile, workingProject, tp, cp, {
+        modelPembelajaran: options.modelPembelajaran,
+        saranaMedia: options.saranaMedia,
+        jumlahPertemuan: options.jumlahPertemuan,
+      });
+      currentModuls = [...currentModuls, modul];
+      callbacks.onProjectPatch({ modulAjar: currentModuls });
+      callbacks.onProgress({
+        percent: Math.min(95, 25 + Math.round(((completedUnits + 1) / Math.max(1, totalWorkUnits)) * 75)),
+        stage: `Tahap 3/4: Modul Ajar (${i + 1}/${targetTps.length}) Selesai`,
+        detail: `Modul Ajar ${tp.kode} tersimpan otomatis.`,
+        log: `✓ Modul Ajar ${tp.kode} selesai.`,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal menyusun Modul Ajar';
+      errors.push(`Modul Ajar ${tp.kode}: ${msg}`);
+      callbacks.onProgress({
+        percent: Math.min(95, pct),
+        stage: `Tahap 3/4: Modul Ajar ${tp.kode} dilewati`,
+        detail: msg,
+        log: `⚠ Modul Ajar ${tp.kode} gagal: ${msg}`,
+      });
+    }
+
+    completedUnits += 1;
+    if (i < targetTps.length - 1 || options.includeAssessment) {
+      await sleep(1100);
+    }
+  }
+
+  // Stage 4: Asesmen (Kisi-kisi & Bank Soal)
+  if (options.includeAssessment) {
+    for (let i = 0; i < targetTps.length; i += 1) {
+      if (callbacks.shouldStop()) {
+        return {
+          stopped: true,
+          atpCount: currentAtp.length,
+          modulCount: currentModuls.length,
+          asesmenCount: currentAssessments.length,
+          errors,
+        };
+      }
+
+      const tp = targetTps[i];
+      const pct = 25 + Math.round((completedUnits / Math.max(1, totalWorkUnits)) * 75);
+
+      callbacks.onProgress({
+        percent: Math.min(98, pct),
+        stage: `Tahap 4/4: Menyusun Asesmen & Soal (${i + 1}/${targetTps.length})`,
+        detail: `Membuat kisi-kisi, soal & kunci jawaban untuk ${tp.kode}...`,
+        log: `⏳ Menyusun Asesmen ${tp.kode} (${tp.materiPokok})...`,
+      });
+
+      try {
+        const asm = await generateAssessmentWithAi(profile, workingProject, tp, {
+          jenis: options.jenisAsesmen,
+          jumlahPG: 5,
+          jumlahIsian: 2,
+          jumlahUraian: 2,
+        });
+        currentAssessments = [...currentAssessments, asm];
+        callbacks.onProjectPatch({ assessments: currentAssessments });
+        callbacks.onProgress({
+          percent: Math.min(99, 25 + Math.round(((completedUnits + 1) / Math.max(1, totalWorkUnits)) * 75)),
+          stage: `Tahap 4/4: Asesmen (${i + 1}/${targetTps.length}) Selesai`,
+          detail: `Paket Asesmen ${tp.kode} tersimpan otomatis.`,
+          log: `✓ Asesmen ${tp.kode} selesai (${asm.soal.length} soal).`,
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Gagal menyusun Asesmen';
+        errors.push(`Asesmen ${tp.kode}: ${msg}`);
+        callbacks.onProgress({
+          percent: Math.min(98, pct),
+          stage: `Tahap 4/4: Asesmen ${tp.kode} dilewati`,
+          detail: msg,
+          log: `⚠ Asesmen ${tp.kode} gagal: ${msg}`,
+        });
+      }
+
+      completedUnits += 1;
+      if (i < targetTps.length - 1) {
+        await sleep(1100);
+      }
+    }
+  }
+
+  callbacks.onProgress({
+    percent: 100,
+    stage: 'Selesai! Seluruh Perangkat Ajar Siap Dipakai',
+    detail: `${currentAtp.length} TP/ATP/KKTP, Prota, Promes, ${currentModuls.length} Modul Ajar, dan ${currentAssessments.length} Paket Asesmen siap cetak!`,
+    log: '🎉 Semua tahap selesai!',
+  });
+
+  return {
+    stopped: false,
+    atpCount: currentAtp.length,
+    modulCount: currentModuls.length,
+    asesmenCount: currentAssessments.length,
+    errors,
   };
 }

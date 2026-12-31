@@ -349,9 +349,9 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                         e.stopPropagation();
                         onNavigate('cp');
                       }}
-                      className="mt-3 w-full py-1.5 rounded-lg bg-brand-800 hover:bg-brand-700 text-white text-xs font-semibold"
+                      className="btn-glow-teal mt-3 w-full py-2 rounded-lg text-white text-xs font-bold"
                     >
-                      Lanjut ke Modul 1 (CP) →
+                      Buka CP &amp; Mode Kilat 1-Klik AI →
                     </button>
                   )}
                 </div>

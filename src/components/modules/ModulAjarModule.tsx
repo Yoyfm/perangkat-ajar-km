@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { Download, FileText, Loader2, Sparkles, Trash2 } from 'lucide-react';
+import { Download, FileText, Loader2, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { GlobalProfile, ModulAjar, Project } from '../../types/app';
 import { MODEL_PEMBELAJARAN_OPTIONS } from '../../data/constants';
+import { uid } from '../../utils/storage';
 import { generateModulAjarWithAi } from '../../services/geminiService';
 import { exportModulAjarDocx } from '../../services/docxService';
 
@@ -49,6 +50,52 @@ export const ModulAjarModule: React.FC<ModulAjarModuleProps> = ({
     } finally {
       setGenerating(false);
     }
+  };
+
+  const handleCreateManual = () => {
+    const tp = project.atp.find((t) => t.id === selectedTpId) || project.atp[0];
+    const modul: ModulAjar = {
+      id: uid('mod'),
+      tpId: tp?.id || '',
+      judul: tp ? `Modul Ajar ${project.mapel}: ${tp.materiPokok}` : `Modul Ajar ${project.mapel} Baru`,
+      modelPembelajaran,
+      saranaMedia: saranaMedia || 'Buku paket, papan tulis, LKPD',
+      jumlahPertemuan,
+      infoUmum: {
+        kompetensiAwal: 'Peserta didik telah memahami materi prasyarat sebelumnya.',
+        profilPelajarPancasila: tp?.dimensiP3.join(', ') || 'Bernalar Kritis, Mandiri',
+        targetPesertaDidik: 'Peserta didik reguler.',
+        saranaPrasarana: saranaMedia || 'Buku teks, papan tulis, LKPD.',
+        modelPembelajaran,
+      },
+      komponenInti: {
+        tujuanPembelajaran: tp?.tujuan || 'Tuliskan tujuan pembelajaran di sini...',
+        pemahamanBermakna: 'Tuliskan pemahaman bermakna di sini...',
+        pertanyaanPemantik: '1. Tuliskan pertanyaan pemantik...',
+      },
+      kegiatan: Array.from({ length: jumlahPertemuan }, (_, idx) => ({
+        pertemuanKe: idx + 1,
+        alokasiMenit: `${project.jpPerPertemuan} JP`,
+        pendahuluan: 'Salam, doa, presensi, apersepsi, penyampaian tujuan pembelajaran.',
+        inti: `Langkah kegiatan inti sesuai sintaks ${modelPembelajaran}...`,
+        penutup: 'Refleksi peserta didik, kesimpulan bersama, doa penutup.',
+      })),
+      asesmenSingkat: {
+        diagnostik: 'Pertanyaan pemantik lisan di awal pertemuan.',
+        formatif: 'Observasi keaktifan dan hasil LKPD.',
+        sumatif: 'Tes tertulis di akhir lingkup materi.',
+      },
+      ringkasanMateri: 'Tuliskan ringkasan materi untuk peserta didik di sini...',
+      lkpd: {
+        judul: tp ? `LKPD: ${tp.materiPokok}` : 'LKPD Peserta Didik',
+        petunjuk: '1. Bacalah petunjuk dengan cermat.\n2. Kerjakan secara berkelompok/mandiri.',
+        aktivitas: 'Tuliskan langkah aktivitas atau soal LKPD di sini...',
+      },
+      updatedAt: new Date().toISOString(),
+    };
+    onUpdateProject({ modulAjar: [modul, ...project.modulAjar] });
+    setActiveModulId(modul.id);
+    notify('success', 'Template Modul Ajar manual berhasil dibuat! Silakan edit sesuai kebutuhan.');
   };
 
   const handleUpdateModul = (id: string, updater: (m: ModulAjar) => ModulAjar) => {
@@ -137,14 +184,22 @@ export const ModulAjarModule: React.FC<ModulAjarModuleProps> = ({
             className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
           />
         </div>
-        <div className="flex items-end">
+        <div className="flex items-end gap-2">
           <button
             onClick={handleGenerate}
             disabled={generating || !project.atp.length}
-            className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-gradient-to-r from-brand-800 to-edu-700 hover:opacity-95 disabled:opacity-50 text-white text-sm font-semibold shadow"
+            className="btn-glow-teal flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl disabled:opacity-50 text-white text-xs sm:text-sm font-semibold"
           >
             {generating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-            {generating ? 'Menyusun...' : 'Generate Modul Ajar AI'}
+            {generating ? 'Menyusun...' : 'Generate AI'}
+          </button>
+          <button
+            type="button"
+            onClick={handleCreateManual}
+            title="Buat template Modul Ajar manual tanpa API Key"
+            className="inline-flex items-center justify-center gap-1 py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-cyan-300/30 text-cyan-100 text-xs font-semibold shrink-0"
+          >
+            <Plus className="w-4 h-4" /> Manual
           </button>
         </div>
       </section>

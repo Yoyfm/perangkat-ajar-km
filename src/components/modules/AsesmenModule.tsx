@@ -66,6 +66,46 @@ export const AsesmenModule: React.FC<AsesmenModuleProps> = ({
     }
   };
 
+  const handleCreateManualAsm = () => {
+    const tp = project.atp.find((t) => t.id === selectedTpId) || project.atp[0];
+    const asm: Assessment = {
+      id: uid('asm'),
+      tpId: tp?.id || '',
+      judul: tp
+        ? `Asesmen ${jenis === 'formatif' ? 'Formatif' : 'Sumatif'}: ${tp.materiPokok}`
+        : `Asesmen ${project.mapel} Baru`,
+      jenis,
+      lingkupMateri: tp?.materiPokok || 'Lingkup Materi',
+      kisiKisi: [
+        {
+          id: uid('kk'),
+          no: 1,
+          tpKode: tp?.kode || 'TP 1',
+          indikatorSoal: 'Peserta didik mampu menjelaskan konsep utama materi.',
+          levelKognitif: 'C2 (Memahami)',
+          bentukSoal: 'Pilihan Ganda',
+          nomorSoal: '1',
+        },
+      ],
+      soal: [
+        {
+          id: uid('sl'),
+          nomor: 1,
+          bentuk: 'Pilihan Ganda',
+          pertanyaan: 'Tuliskan pertanyaan soal nomor 1 di sini...',
+          pilihan: ['A. Pilihan A', 'B. Pilihan B', 'C. Pilihan C', 'D. Pilihan D'],
+          kunciJawaban: 'A. Pilihan A',
+          skorMaks: 20,
+        },
+      ],
+      pedomanPenskoran: 'Nilai Akhir = (Total Skor Perolehan / Skor Maksimal) × 100',
+      updatedAt: new Date().toISOString(),
+    };
+    onUpdateProject({ assessments: [asm, ...project.assessments] });
+    setActiveAsmId(asm.id);
+    notify('success', 'Template Paket Asesmen manual berhasil dibuat!');
+  };
+
   const handleDeleteAsm = (id: string) => {
     const next = project.assessments.filter((a) => a.id !== id);
     onUpdateProject({ assessments: next });
@@ -215,14 +255,22 @@ export const AsesmenModule: React.FC<AsesmenModuleProps> = ({
                 />
               </div>
             </div>
-            <div className="flex items-end">
+            <div className="flex items-end gap-1.5">
               <button
                 onClick={handleGenerateAsm}
                 disabled={generating || !project.atp.length}
-                className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-gradient-to-r from-brand-800 to-edu-700 text-white text-xs font-bold disabled:opacity-50"
+                className="btn-glow-teal flex-1 inline-flex items-center justify-center gap-1 py-2.5 px-2.5 rounded-xl text-white text-xs font-bold disabled:opacity-50"
               >
                 {generating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-                Generate AI
+                AI
+              </button>
+              <button
+                type="button"
+                onClick={handleCreateManualAsm}
+                title="Buat template Asesmen manual tanpa API Key"
+                className="inline-flex items-center justify-center gap-1 py-2.5 px-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-cyan-300/30 text-cyan-100 text-xs font-bold shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" /> Manual
               </button>
             </div>
           </section>
