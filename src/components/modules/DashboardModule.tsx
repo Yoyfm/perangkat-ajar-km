@@ -117,14 +117,32 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
   const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 1024 * 1024) {
-      notify('error', 'Ukuran logo maksimal 1 MB agar penyimpanan browser tetap ringan.');
+    if (file.size > 2 * 1024 * 1024) {
+      notify('error', 'Ukuran logo maksimal 2 MB.');
       return;
     }
     const reader = new FileReader();
     reader.onload = () => {
-      onUpdateProfile({ logoBase64: String(reader.result || '') });
-      notify('success', 'Logo sekolah berhasil diunggah.');
+      const img = new Image();
+      img.onload = () => {
+        // Normalize any image (WebP/SVG/JPG/PNG) into a crisp 200x200 padded PNG for 100% Word compatibility
+        const canvas = document.createElement('canvas');
+        const size = 200;
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.clearRect(0, 0, size, size);
+          const scale = Math.min(size / img.width, size / img.height);
+          const w = img.width * scale;
+          const h = img.height * scale;
+          ctx.drawImage(img, (size - w) / 2, (size - h) / 2, w, h);
+          onUpdateProfile({ logoBase64: canvas.toDataURL('image/png') });
+          notify('success', 'Logo sekolah berhasil diunggah & dioptimalkan untuk Word (.docx).');
+        }
+      };
+      img.onerror = () => notify('error', 'File gambar tidak dapat dibaca.');
+      img.src = String(reader.result || '');
     };
     reader.readAsDataURL(file);
   };
